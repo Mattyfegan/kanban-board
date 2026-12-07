@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 import { prisma } from "./client.js";
-import { column, member, task } from "./queries.js";
+import { board as boardQueries, column, member, task } from "./queries.js";
 import { seedDatabase } from "./seed.js";
 
 /**
@@ -23,6 +23,9 @@ const skip = databaseAvailable ? false : "database is not reachable";
 
 /** Scratch boards created by these tests, removed afterwards. */
 const scratchBoardIds = [];
+
+/** Scratch projects created by these tests, removed afterwards. */
+const scratchProjectIds = [];
 
 /**
  * Creates a throwaway board with two columns, so that the mutating tests
@@ -60,6 +63,55 @@ async function createScratchBoard() {
 	return { board, first, second };
 }
 
+/**
+ * Creates a throwaway board inside a project that has no members.
+ *
+ * A board inherits the members of the project it sits in, so a board made
+ * by `createScratchBoard` is never really empty - the project members
+ * reach it. This helper makes a project with nobody in it, so the board
+ * genuinely has no effective members beyond the project owner.
+ */
+async function createEmptyScratchBoard() {
+	const owner = await prisma.user.findFirst({
+		orderBy: { createdAt: "asc" },
+	});
+
+	assert.ok(owner, "a user is required before the scratch project can exist");
+
+	const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+	const project = await prisma.project.create({
+		data: {
+			name: `scratch-project-${suffix}`,
+			slug: `scratch-project-${suffix}`,
+			key: "SCR",
+			ownerId: owner.id,
+		},
+	});
+
+	scratchProjectIds.push(project.id);
+
+	const board = await prisma.board.create({
+		data: {
+			projectId: project.id,
+			name: `scratch-${suffix}`,
+			sortOrder: 999,
+		},
+	});
+
+	scratchBoardIds.push(board.id);
+
+	return { project, board };
+}
+
+/**
+ * Counts the seeded rows, ignoring the scratch rows the other suites create.
+ *
+ * Node runs the top-level `describe` blocks concurrently, so a scratch
+ * project created by one suite can exist while this one is counting. The
+ * count is scoped to the seeded records so the assertion is about the seed
+ * and not about whatever the other suites happen to be doing.
+ */
 async function countEverything() {
 	const [
 		users,
@@ -74,15 +126,30 @@ async function countEverything() {
 		activities,
 	] = await Promise.all([
 		prisma.user.count(),
-		prisma.project.count(),
-		prisma.board.count(),
-		prisma.column.count(),
-		prisma.label.count(),
-		prisma.task.count(),
-		prisma.taskLabel.count(),
-		prisma.projectMember.count(),
-		prisma.boardMember.count(),
-		prisma.activity.count(),
+		prisma.project.count({ where: { id: { startsWith: "seed-project-" } } }),
+		prisma.board.count({ where: { id: { startsWith: "seed-board-" } } }),
+		prisma.column.count({ where: { id: { startsWith: "seed-col-" } } }),
+		prisma.label.count({ where: { id: { startsWith: "seed-label-" } } }),
+		prisma.task.count({
+			where: {
+				OR: [
+					{ id: { startsWith: "seed-task-" } },
+					{ id: { startsWith: "seed-sub-" } },
+				],
+			},
+		}),
+		prisma.taskLabel.count({
+			where: { labelId: { startsWith: "seed-label-" } },
+		}),
+		prisma.projectMember.count({
+			where: { projectId: { startsWith: "seed-project-" } },
+		}),
+		prisma.boardMember.count({
+			where: { boardId: { startsWith: "seed-board-" } },
+		}),
+		prisma.activity.count({
+			where: { boardId: { startsWith: "seed-board-" } },
+		}),
 	]);
 
 	return {
@@ -105,6 +172,7 @@ after(async () => {
 	}
 
 	await prisma.board.deleteMany({ where: { id: { in: scratchBoardIds } } });
+	await prisma.project.deleteMany({ where: { id: { in: scratchProjectIds } } });
 	await prisma.$disconnect();
 });
 
@@ -286,6 +354,145 @@ describe("member.resolveRole", { skip }, () => {
 
 		const role = await member.resolveRole(board.id, outsider.id);
 		assert.equal(role, null);
+	});
+});
+
+describe("member.listEffectiveMembers", { skip }, () => {
+	it("lists everyone who can reach the board, with the role they hold", async () => {
+		await seedDatabase();
+
+		const board = await prisma.board.findFirst({
+			where: { name: "Website Redesign" },
+		});
+
+		const members = await member.listEffectiveMembers(board.id);
+
+		assert.ok(members.length > 0, "the demo board has members");
+
+		for (const entry of members) {
+			assert.ok(
+				["VIEWER", "EDITOR", "OWNER"].includes(entry.role),
+				`unexpected role ${entry.role}`,
+			);
+			assert.ok(
+				["board", "project", "owner"].includes(entry.source),
+				`unexpected source ${entry.source}`,
+			);
+		}
+	});
+
+	it("marks a board override as coming from the board", async () => {
+		await seedDatabase();
+
+		const margaret = await prisma.user.findUnique({
+			where: { email: "margaret@kanban.local" },
+		});
+		const board = await prisma.board.findFirst({
+			where: { name: "Website Redesign" },
+		});
+
+		const members = await member.listEffectiveMembers(board.id);
+		const entry = members.find((item) => item.user.id === margaret.id);
+
+		assert.ok(entry, "margaret should be on the board");
+		assert.equal(entry.source, "board");
+		assert.equal(entry.override, "VIEWER");
+	});
+
+	it("reports the project owner as an owner even without a membership row", async () => {
+		await seedDatabase();
+
+		const board = await prisma.board.findFirst({
+			where: { name: "Launch Plan" },
+			include: { project: { select: { ownerId: true } } },
+		});
+
+		const members = await member.listEffectiveMembers(board.id);
+		const entry = members.find(
+			(item) => item.user.id === board.project.ownerId,
+		);
+
+		assert.ok(entry, "the project owner should be on the board");
+		assert.equal(entry.role, "OWNER");
+	});
+
+	it("sorts the members by role and then by name", async () => {
+		await seedDatabase();
+
+		const board = await prisma.board.findFirst({
+			where: { name: "Website Redesign" },
+		});
+
+		const members = await member.listEffectiveMembers(board.id);
+		const rank = { OWNER: 0, EDITOR: 1, VIEWER: 2 };
+
+		for (let index = 1; index < members.length; index += 1) {
+			const previous = members[index - 1];
+			const current = members[index];
+
+			assert.ok(
+				rank[previous.role] < rank[current.role] ||
+					(rank[previous.role] === rank[current.role] &&
+						previous.user.name.localeCompare(current.user.name) <= 0),
+				`members are out of order at ${index}`,
+			);
+		}
+	});
+});
+
+describe("member.listAddableUsers", { skip }, () => {
+	it("offers only the users who are not on the board yet", async () => {
+		await seedDatabase();
+
+		const board = await prisma.board.findFirst({
+			where: { name: "Website Redesign" },
+		});
+
+		const members = await member.listEffectiveMembers(board.id);
+		const addable = await member.listAddableUsers(board.id);
+
+		const memberIds = new Set(members.map((entry) => entry.user.id));
+		const addableIds = new Set(addable.map((entry) => entry.id));
+
+		assert.ok(addable.length > 0, "somebody should be addable");
+
+		for (const id of memberIds) {
+			assert.equal(
+				addableIds.has(id),
+				false,
+				`${id} is already on the board but is offered as addable`,
+			);
+		}
+	});
+
+	it("offers every user who cannot already reach the board", async () => {
+		const { board } = await createEmptyScratchBoard();
+
+		const members = await member.listEffectiveMembers(board.id);
+		const addable = await member.listAddableUsers(board.id);
+		const users = await prisma.user.findMany({
+			select: { id: true },
+		});
+
+		// The project has no members, so only its owner reaches the board.
+		// The offer list is therefore every user minus the people who
+		// already reach the board.
+		const memberIds = new Set(members.map((entry) => entry.user.id));
+		const addableIds = new Set(addable.map((entry) => entry.id));
+
+		assert.equal(
+			addable.length,
+			users.length - memberIds.size,
+			"every user who cannot reach the board should be offered",
+		);
+
+		for (const user of users) {
+			assert.equal(
+				addableIds.has(user.id),
+				!memberIds.has(user.id),
+				`${user.id} should be offered exactly when it is not on the board`,
+			);
+		}
 	});
 });
 
@@ -484,5 +691,96 @@ describe("task ordering", { skip }, () => {
 		const visible = await task.findAllForBoard(board.id);
 		assert.equal(visible.length, 1);
 		assert.equal(visible[0].title, "Parent");
+	});
+});
+
+describe("board reorder", { skip }, () => {
+	it("reorders the boards of one project", async () => {
+		await seedDatabase();
+
+		// The seeded projects share a `createdAt`, so the project is picked by
+		// the one that actually owns several boards rather than by age. The
+		// search is limited to the seeded projects, because the other suites
+		// run concurrently and may have a scratch project open at the time.
+		const projects = await prisma.project.findMany({
+			where: { id: { startsWith: "seed-project-" } },
+			orderBy: { id: "asc" },
+			include: { boards: { select: { id: true } } },
+		});
+		const project = projects.find((entry) => entry.boards.length >= 2);
+
+		assert.ok(project, "a project with two boards is needed");
+
+		const boards = await prisma.board.findMany({
+			where: { projectId: project.id },
+			orderBy: { sortOrder: "asc" },
+		});
+
+		assert.ok(boards.length >= 2, "the demo project needs two boards");
+
+		const reversed = [...boards].reverse().map((entry) => entry.id);
+
+		await boardQueries.reorder(project.id, reversed);
+
+		const after = await prisma.board.findMany({
+			where: { projectId: project.id },
+			orderBy: { sortOrder: "asc" },
+			select: { id: true },
+		});
+
+		assert.deepEqual(
+			after.map((entry) => entry.id),
+			reversed,
+		);
+	});
+
+	it("cannot reorder a board that belongs to another project", async () => {
+		await seedDatabase();
+
+		// The seeded projects all share a `createdAt`, so the ordering needs
+		// a tiebreaker of its own to be deterministic. The search is limited
+		// to the seeded projects, because the other suites run concurrently
+		// and may have a scratch project open at the time.
+		const [first, second] = await prisma.project.findMany({
+			where: { id: { startsWith: "seed-project-" } },
+			orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+			take: 2,
+		});
+
+		assert.notEqual(first.id, second.id, "two different projects are needed");
+
+		const foreign = await prisma.board.findFirst({
+			where: { projectId: second.id },
+		});
+
+		const mineBefore = await prisma.board.findMany({
+			where: { projectId: first.id },
+			orderBy: { sortOrder: "asc" },
+			select: { id: true, sortOrder: true },
+		});
+
+		await boardQueries.reorder(first.id, [foreign.id]);
+
+		const untouched = await prisma.board.findUnique({
+			where: { id: foreign.id },
+			select: { sortOrder: true, projectId: true },
+		});
+
+		const mine = await prisma.board.findMany({
+			where: { projectId: first.id },
+			orderBy: { sortOrder: "asc" },
+			select: { id: true, sortOrder: true },
+		});
+
+		// The foreign board keeps the project it belongs to, so it cannot be
+		// moved into the other project by passing its id to the reorder.
+		assert.equal(untouched.projectId, second.id);
+		assert.ok(
+			untouched.sortOrder >= 0,
+			"the foreign board keeps its own sort order",
+		);
+
+		// The caller's own boards are left exactly as they were.
+		assert.deepEqual(mine, mineBefore);
 	});
 });

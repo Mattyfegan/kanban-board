@@ -53,7 +53,7 @@ row counts, and `pnpm db:studio` opens on a populated database.
 
 ---
 
-## M2 — Projects and boards
+## M2 — Projects and boards · **done**
 
 - Project dashboard, project detail page, board switcher
 - Board create / rename / describe / archive
@@ -66,6 +66,21 @@ row counts, and `pnpm db:studio` opens on a populated database.
 **Done when:** a project → board → custom column can be created from the UI,
 deleting a column never loses a task, and the dev user switcher changes what
 the UI offers.
+
+Delivered:
+
+- Dashboard, project page, board page, and a sidebar that switches between
+  the projects and the boards of the project in view
+- Board create, rename, describe, archive and restore; boards can also be
+  reordered inside their project
+- Columns: add, rename, recolour, reorder, set a work-in-progress limit,
+  flag the "done" column, and delete with a mandatory reassignment target
+- Dev user switcher that swaps the `kb_user_id` cookie
+- Member management on the board: add someone, change their role, remove
+  them, showing whether the role is inherited from the project or set as a
+  board override
+- Permission checks on every mutation, server-side, using the capability
+  matrix in `@kanban/config`
 
 ---
 
@@ -200,20 +215,20 @@ stranger can clone the repository and get to a running board in five commands.
 
 ## Estimated effort
 
-| Milestone | Days       |
-| --------- | ---------- |
-| M0        | 0.5 (done) |
-| M1        | 1 (done)   |
-| M2        | 1–1.5      |
-| M3        | 2          |
-| M4        | 1.5        |
-| M5        | 1          |
-| M6        | 1.5        |
-| M7        | 1          |
-| M8        | 1          |
-| M9        | 1          |
-| M10       | 0.5–1      |
-| **Total** | **12–14**  |
+| Milestone | Days         |
+| --------- | ------------ |
+| M0        | 0.5 (done)   |
+| M1        | 1 (done)     |
+| M2        | 1–1.5 (done) |
+| M3        | 2            |
+| M4        | 1.5          |
+| M5        | 1            |
+| M6        | 1.5          |
+| M7        | 1            |
+| M8        | 1            |
+| M9        | 1            |
+| M10       | 0.5–1        |
+| **Total** | **12–14**    |
 
 M0–M5 is about seven days and yields a fully working board.
 

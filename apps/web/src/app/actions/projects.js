@@ -352,8 +352,37 @@ export async function reorderBoards(input) {
 			);
 		}
 
+		// The submitted list has to be every board in the project, in a
+		// particular order. A partial list would leave the boards that were
+		// left out with their old sort order, and two boards would end up
+		// sharing one - which the UI would read as a board in the wrong
+		// place.
+		const existing = await board.findAllForProject(parsed.data.projectId);
+
+		if (existing.length !== parsed.data.orderedBoardIds.length) {
+			return fail(
+				ERROR_CODES.INVALID_INPUT,
+				"The order does not match the boards in this project. Refresh and try again.",
+			);
+		}
+
+		const existingIds = new Set(existing.map((entry) => entry.id));
+		const submittedIds = new Set(parsed.data.orderedBoardIds);
+
+		for (const id of submittedIds) {
+			if (!existingIds.has(id)) {
+				return fail(
+					ERROR_CODES.INVALID_INPUT,
+					"That order includes a board that is not in this project.",
+				);
+			}
+		}
+
 		await board.reorder(parsed.data.projectId, parsed.data.orderedBoardIds);
 
+		// The board order shows in the sidebar on every page, so the whole
+		// layout is re-rendered rather than the project page alone.
+		revalidatePath("/");
 		revalidatePath(`/projects/${parsed.data.projectId}`);
 
 		return ok({ ids: parsed.data.orderedBoardIds });

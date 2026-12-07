@@ -133,7 +133,8 @@ These are the target feature set. The milestone table in [PLAN.md](./PLAN.md)
 says which one delivers each of them.
 
 - **Projects and boards** — a project holds boards, a board holds custom columns.
-  _Schema and seed data are in place; the screens land in M2._
+  _Shipped in M2: the dashboard, the project page, the board page and board
+  membership management._
 - **Tasks** — title, description, priority, due date, assignee, labels, subtasks.
   _Schema and seed data are in place; the screens land in M3._
 - **Drag and drop** — move cards within a column and across columns, with

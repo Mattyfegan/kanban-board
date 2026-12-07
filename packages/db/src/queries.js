@@ -732,9 +732,9 @@ export const member = {
 			select: {
 				id: true,
 				projectId: true,
-				ownerId: true,
 				project: {
 					select: {
+						ownerId: true,
 						members: {
 							include: { user: { select: USER_SAFE_SELECT } },
 						},
@@ -759,17 +759,22 @@ export const member = {
 			board.project.members.map((entry) => [entry.userId, entry]),
 		);
 
-		// The owner is a member of the project by definition, even when no
+		// A board has no owner of its own - the owner belongs to the project
+		// the board sits in, and is an owner on every board inside it. The
+		// owner is a member of the project by definition, even when no
 		// ProjectMember row says so.
-		if (!inherited.has(board.ownerId)) {
+		const ownerId = board.project.ownerId;
+		const ownerIsExplicit = inherited.has(ownerId);
+
+		if (!ownerIsExplicit) {
 			const owner = await prisma.user.findUnique({
-				where: { id: board.ownerId },
+				where: { id: ownerId },
 				select: USER_SAFE_SELECT,
 			});
 
 			if (owner) {
-				inherited.set(board.ownerId, {
-					userId: board.ownerId,
+				inherited.set(ownerId, {
+					userId: ownerId,
 					role: "OWNER",
 					user: owner,
 				});
@@ -788,10 +793,22 @@ export const member = {
 				continue;
 			}
 
+			// The source says where the effective role came from: a board
+			// override wins, then the role inherited from the project, and
+			// the owner of the project is an owner without a membership row
+			// of their own.
+			let source = "project";
+
+			if (override) {
+				source = "board";
+			} else if (!ownerIsExplicit && userId === ownerId) {
+				source = "owner";
+			}
+
 			members.push({
 				user: person,
 				role: override?.role ?? projectMember?.role ?? "VIEWER",
-				source: override ? "board" : projectMember ? "project" : "owner",
+				source,
 				override: override?.role ?? null,
 			});
 		}
