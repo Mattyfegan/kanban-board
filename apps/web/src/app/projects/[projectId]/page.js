@@ -12,6 +12,7 @@ import { Archive, FolderKanban } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
+import { BoardReorder } from "@/components/board-reorder";
 import { BoardSettings } from "@/components/board-settings";
 import { CreateBoardForm } from "@/components/create-board-form";
 import { getCurrentUser } from "@/lib/session";
@@ -54,17 +55,28 @@ export default async function ProjectPage({ params }) {
 	// A project the current user neither owns nor belongs to is not theirs.
 	// The page is not found rather than forbidden, so the existence of
 	// someone else's project is not leaked.
-	const isMember = record.members.some(
+	const membership = record.members.find(
 		(entry) => entry.userId === currentUser.id,
 	);
+	const isMember = Boolean(membership);
 	const isOwner = record.ownerId === currentUser.id;
 
 	if (!isMember && !isOwner) {
 		notFound();
 	}
 
+	// The owner holds OWNER on their own project; everyone else holds the
+	// role on their membership row. The board reorder is offered to editors
+	// as well as owners, matching what the action allows.
+	const projectRole = isOwner ? "OWNER" : (membership?.role ?? null);
+	const canReorderBoards = projectRole === "OWNER" || projectRole === "EDITOR";
+
 	const boards = await board.findAllForProjectWithCounts(projectId);
 	const counts = await stats.forProject(projectId);
+
+	// The reorder control swaps a board with its neighbour, so it needs the
+	// whole list to work out the new order.
+	const orderedBoardIds = boards.map((entry) => entry.id);
 
 	return (
 		<div className="mx-auto w-full max-w-5xl px-6 py-8">
@@ -220,6 +232,12 @@ export default async function ProjectPage({ params }) {
 											description={entry.description}
 											isArchived={entry.isArchived}
 											canManage={isOwner}
+										/>
+										<BoardReorder
+											projectId={projectId}
+											orderedBoardIds={orderedBoardIds}
+											boardId={entry.id}
+											canReorder={canReorderBoards}
 										/>
 									</div>
 								</CardBody>
