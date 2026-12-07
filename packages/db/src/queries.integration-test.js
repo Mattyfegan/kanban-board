@@ -51,14 +51,17 @@ async function createScratchBoard() {
 
 	scratchBoardIds.push(board.id);
 
-	const [first, second] = await Promise.all([
-		prisma.column.create({
-			data: { boardId: board.id, name: "First", sortOrder: 0 },
-		}),
-		prisma.column.create({
-			data: { boardId: board.id, name: "Second", sortOrder: 1 },
-		}),
-	]);
+	// The two creates are awaited one after the other rather than in a
+	// Promise.all. Running them concurrently puts two queries on one client
+	// at the same time, which the pg driver warns about and will refuse to
+	// do in version 9.
+	const first = await prisma.column.create({
+		data: { boardId: board.id, name: "First", sortOrder: 0 },
+	});
+
+	const second = await prisma.column.create({
+		data: { boardId: board.id, name: "Second", sortOrder: 1 },
+	});
 
 	return { board, first, second };
 }
