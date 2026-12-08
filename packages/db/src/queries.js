@@ -43,6 +43,64 @@ const TASK_INCLUDE = {
 	},
 };
 
+/**
+ * Fills in the parts of an activity descriptor the caller can leave out.
+ *
+ * A task mutation always knows which board it happened on and which task it
+ * happened to, so the descriptor only has to carry the action, the actor and
+ * the diff.
+ *
+ * @param {Object | Object[] | null | undefined} activities
+ * @param {string} boardId
+ * @param {string} entityId
+ */
+function normaliseActivities(activities, boardId, entityId) {
+	const entries = activities
+		? Array.isArray(activities)
+			? activities
+			: [activities]
+		: [];
+
+	return entries.map((entry) => ({
+		...entry,
+		boardId: entry.boardId ?? boardId,
+		entityId: entry.entityId ?? entityId,
+		entityType: entry.entityType ?? "task",
+	}));
+}
+
+/**
+ * Writes the Activity rows for a change, inside the transaction that made it.
+ *
+ * Accepts one descriptor or a list of them, so an update that touches three
+ * fields can record three rows without three transactions. A null or empty
+ * list writes nothing, which keeps the helpers usable from a caller that does
+ * not care about history.
+ *
+ * @param {import("@prisma/client").Prisma.TransactionClient} tx
+ * @param {Object | Object[] | null | undefined} activities
+ */
+async function recordActivities(tx, activities) {
+	const entries = activities
+		? Array.isArray(activities)
+			? activities
+			: [activities]
+		: [];
+
+	for (const entry of entries) {
+		await tx.activity.create({
+			data: {
+				boardId: entry.boardId,
+				actorId: entry.actorId ?? null,
+				action: entry.action,
+				entityType: entry.entityType,
+				entityId: entry.entityId,
+				metadata: entry.metadata ?? {},
+			},
+		});
+	}
+}
+
 export const user = {
 	async findById(id, { select = USER_SAFE_SELECT } = {}) {
 		return prisma.user.findUnique({ where: { id }, select });
@@ -608,6 +666,223 @@ export const task = {
 
 	async delete(id) {
 		return prisma.task.delete({ where: { id } });
+	},
+
+	/**
+	 * The archived top-level tasks of a board, newest first.
+	 *
+	 * Archived tasks are invisible on the board but keep their history, so
+	 * the restore list reads them straight from the same table rather than
+	 * from a copy.
+	 *
+	 * @param {string} boardId
+	 */
+	async findArchivedForBoard(boardId) {
+		return prisma.task.findMany({
+			where: { boardId, isArchived: true, parentId: null },
+			orderBy: { updatedAt: "desc" },
+			include: TASK_INCLUDE,
+		});
+	},
+
+	/**
+	 * The position of the last visible task in a column, or null when the
+	 * column is empty. Subtasks and archived tasks are ignored: neither is
+	 * rendered in the column.
+	 *
+	 * @param {string} columnId
+	 * @returns {Promise<number | null>}
+	 */
+	async lastPositionInColumn(columnId) {
+		const last = await prisma.task.findFirst({
+			where: { columnId, isArchived: false, parentId: null },
+			orderBy: { position: "desc" },
+			select: { position: true },
+		});
+
+		return last?.position ?? null;
+	},
+
+	/**
+	 * The position of the last subtask of a task, or null when it has none.
+	 *
+	 * @param {string} parentId
+	 * @returns {Promise<number | null>}
+	 */
+	async lastSubtaskPosition(parentId) {
+		const last = await prisma.task.findFirst({
+			where: { parentId },
+			orderBy: { position: "desc" },
+			select: { position: true },
+		});
+
+		return last?.position ?? null;
+	},
+
+	/**
+	 * Creates a task and records the activity for it in one transaction.
+	 *
+	 * The history and the state can never disagree when they are written
+	 * together: either both land or neither does.
+	 *
+	 * @param {Object} data - The task fields
+	 * @param {Object | Object[]} [activities] - Activity descriptor(s)
+	 */
+	async createWithActivity(data, activities) {
+		return prisma.$transaction(async (tx) => {
+			const created = await tx.task.create({
+				data,
+				include: TASK_INCLUDE,
+			});
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, created.boardId, created.id),
+			);
+
+			return created;
+		});
+	},
+
+	/**
+	 * Updates a task and records the activity for it in one transaction.
+	 *
+	 * @param {string} id
+	 * @param {Object} data - The fields to write
+	 * @param {Object | Object[]} [activities] - Activity descriptor(s)
+	 */
+	async updateWithActivity(id, data, activities) {
+		return prisma.$transaction(async (tx) => {
+			const updated = await tx.task.update({
+				where: { id },
+				data,
+				include: TASK_INCLUDE,
+			});
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, updated.boardId, updated.id),
+			);
+
+			return updated;
+		});
+	},
+
+	/**
+	 * Archives a task, or brings it back, with its activity row.
+	 *
+	 * @param {string} id
+	 * @param {boolean} archived
+	 * @param {Object | Object[]} [activities]
+	 */
+	async setArchivedWithActivity(id, archived, activities) {
+		return prisma.$transaction(async (tx) => {
+			const updated = await tx.task.update({
+				where: { id },
+				data: { isArchived: archived },
+				include: TASK_INCLUDE,
+			});
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, updated.boardId, updated.id),
+			);
+
+			return updated;
+		});
+	},
+
+	/**
+	 * Deletes a task for good, with its activity row.
+	 *
+	 * The row is written before the delete, inside the same transaction, so a
+	 * history entry survives for a task that no longer exists.
+	 *
+	 * @param {string} id
+	 * @param {Object | Object[]} [activities]
+	 */
+	async deleteWithActivity(id, activities) {
+		return prisma.$transaction(async (tx) => {
+			const existing = await tx.task.findUnique({ where: { id } });
+
+			if (!existing) {
+				throw new Error(`Cannot delete task ${id}: it does not exist.`);
+			}
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, existing.boardId, existing.id),
+			);
+
+			await tx.task.delete({ where: { id } });
+
+			return existing;
+		});
+	},
+
+	/**
+	 * Attaches a label to a task, with its activity row.
+	 *
+	 * The upsert makes attaching an already-attached label a no-op rather
+	 * than a unique-constraint failure.
+	 *
+	 * @param {string} taskId
+	 * @param {string} labelId
+	 * @param {Object | Object[]} [activities]
+	 */
+	async attachLabel(taskId, labelId, activities) {
+		return prisma.$transaction(async (tx) => {
+			const existing = await tx.task.findUnique({ where: { id: taskId } });
+
+			if (!existing) {
+				throw new Error(`Cannot label task ${taskId}: it does not exist.`);
+			}
+
+			await tx.taskLabel.upsert({
+				where: { taskId_labelId: { taskId, labelId } },
+				update: {},
+				create: { taskId, labelId },
+			});
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, existing.boardId, existing.id),
+			);
+
+			return tx.task.findUnique({
+				where: { id: taskId },
+				include: TASK_INCLUDE,
+			});
+		});
+	},
+
+	/**
+	 * Detaches a label from a task, with its activity row.
+	 *
+	 * @param {string} taskId
+	 * @param {string} labelId
+	 * @param {Object | Object[]} [activities]
+	 */
+	async detachLabel(taskId, labelId, activities) {
+		return prisma.$transaction(async (tx) => {
+			const existing = await tx.task.findUnique({ where: { id: taskId } });
+
+			if (!existing) {
+				throw new Error(`Cannot label task ${taskId}: it does not exist.`);
+			}
+
+			await tx.taskLabel.deleteMany({ where: { taskId, labelId } });
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, existing.boardId, existing.id),
+			);
+
+			return tx.task.findUnique({
+				where: { id: taskId },
+				include: TASK_INCLUDE,
+			});
+		});
 	},
 };
 

@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { cn } from "./utils.js";
 
 /**
@@ -56,6 +57,11 @@ const sizes = {
  * The imperative half of the dialog.
  *
  * Split out so the ref is available at the point the effect runs.
+ *
+ * The ids of the title and the description are generated per instance. A
+ * board renders one dialog per column plus the task drawer, and a fixed id
+ * would leave every dialog pointing its accessible name at whichever one
+ * happened to be first in the document.
  */
 function DialogShell({
 	open,
@@ -67,6 +73,10 @@ function DialogShell({
 	children,
 	...props
 }) {
+	const id = useId();
+	const titleId = `dialog-title-${id}`;
+	const descriptionId = `dialog-description-${id}`;
+
 	return (
 		<dialog
 			ref={(node) => {
@@ -82,8 +92,8 @@ function DialogShell({
 			}}
 			onClose={onClose}
 			onCancel={onClose}
-			aria-labelledby={title ? "dialog-title" : undefined}
-			aria-describedby={description ? "dialog-description" : undefined}
+			aria-labelledby={title ? titleId : undefined}
+			aria-describedby={description ? descriptionId : undefined}
 			className={cn(
 				"w-full rounded-(--radius-lg) border border-(--border) bg-(--surface-raised) p-0 text-(--text) shadow-(--shadow-md)",
 				"backdrop:bg-black/40 backdrop:backdrop-blur-[1px]",
@@ -96,15 +106,12 @@ function DialogShell({
 			<div className="flex items-start justify-between gap-4 border-b border-(--border) px-5 py-4">
 				<div className="flex flex-col gap-1">
 					{title ? (
-						<h2
-							id="dialog-title"
-							className="text-base font-semibold tracking-tight"
-						>
+						<h2 id={titleId} className="text-base font-semibold tracking-tight">
 							{title}
 						</h2>
 					) : null}
 					{description ? (
-						<p id="dialog-description" className="text-sm text-(--text-muted)">
+						<p id={descriptionId} className="text-sm text-(--text-muted)">
 							{description}
 						</p>
 					) : null}

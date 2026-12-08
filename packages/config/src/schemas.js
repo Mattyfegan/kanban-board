@@ -9,6 +9,7 @@
 
 import { z } from "zod";
 import { isColumnColor } from "./colors.js";
+import { PRIORITIES } from "./constants.js";
 
 /** The name of the cookie holding the id of the signed-in (simulated) user. */
 export const USER_COOKIE_NAME = "kb_user_id";
@@ -133,6 +134,147 @@ export const moveColumnSchema = z.object({
 export const deleteColumnSchema = z.object({
 	columnId: idSchema,
 	reassignToColumnId: idSchema,
+});
+
+// ---------------------------------------------------------------------------
+// Tasks
+// ---------------------------------------------------------------------------
+
+/** A task title. */
+export const taskTitleSchema = z.string().trim().min(1).max(200);
+
+/**
+ * An id that may be absent or null, normalised to null.
+ *
+ * Used for the optional relations on a task - the assignee, above all -
+ * where "nobody" has to be expressible as a value the database accepts.
+ */
+export const optionalIdSchema = z
+	.union([idSchema, z.null()])
+	.optional()
+	.transform((value) => value ?? null);
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A due date, accepted as "YYYY-MM-DD", a Date, or null.
+ *
+ * The value is anchored to midnight UTC, which is where the seed puts due
+ * dates, so a date chosen in the UI lands on the same day the board shows.
+ * A date that does not exist - the 31st of February - is rejected rather
+ * than silently rolled forward into March.
+ */
+export const dueDateValueSchema = z
+	.union([z.string().trim(), z.date(), z.null()])
+	.transform((value, ctx) => {
+		if (value === null || value === "") {
+			return null;
+		}
+
+		if (value instanceof Date) {
+			if (Number.isNaN(value.getTime())) {
+				ctx.addIssue({ code: "custom", message: "That date is not valid." });
+				return z.NEVER;
+			}
+
+			return value;
+		}
+
+		if (!ISO_DATE.test(value)) {
+			ctx.addIssue({
+				code: "custom",
+				message: "Use a date in YYYY-MM-DD format.",
+			});
+			return z.NEVER;
+		}
+
+		const parsed = new Date(`${value}T00:00:00.000Z`);
+
+		if (
+			Number.isNaN(parsed.getTime()) ||
+			parsed.toISOString().slice(0, 10) !== value
+		) {
+			ctx.addIssue({ code: "custom", message: "That date does not exist." });
+			return z.NEVER;
+		}
+
+		return parsed;
+	});
+
+/** A task priority. */
+export const prioritySchema = z.enum(PRIORITIES);
+
+/**
+ * A task description. Empty and absent both mean "no description".
+ */
+export const taskDescriptionSchema = z
+	.string()
+	.trim()
+	.max(5000)
+	.optional()
+	.nullable()
+	.transform((value) => (value ? value : null));
+
+/**
+ * Creating a task.
+ *
+ * The client names the column; the server decides where in the column the
+ * task lands and who reported it.
+ */
+export const createTaskSchema = z.object({
+	boardId: idSchema,
+	columnId: idSchema,
+	title: taskTitleSchema,
+	description: taskDescriptionSchema,
+	priority: prioritySchema.optional().default("MEDIUM"),
+	dueDate: dueDateValueSchema.optional().transform((value) => value ?? null),
+	assigneeId: optionalIdSchema,
+});
+
+/**
+ * Updating a task.
+ *
+ * A field that is absent is left alone; a field that is present is written,
+ * including an explicit null for the description, the due date and the
+ * assignee. That distinction is what lets the drawer clear a field.
+ */
+export const updateTaskSchema = z.object({
+	taskId: idSchema,
+	title: taskTitleSchema.optional(),
+	description: z.string().trim().max(5000).nullish(),
+	priority: prioritySchema.optional(),
+	dueDate: dueDateValueSchema.optional(),
+	assigneeId: z.union([idSchema, z.null()]).optional(),
+});
+
+/** Marking a task, or a subtask, as done or not done. */
+export const setTaskCompletedSchema = z.object({
+	taskId: idSchema,
+	completed: z.boolean(),
+});
+
+/** Adding a subtask to a task. */
+export const createSubtaskSchema = z.object({
+	parentId: idSchema,
+	title: taskTitleSchema,
+});
+
+/** Archiving a task, or bringing one back. */
+export const setTaskArchivedSchema = z.object({
+	taskId: idSchema,
+	isArchived: z.boolean(),
+});
+
+/** Attaching or detaching one label. */
+export const setTaskLabelSchema = z.object({
+	taskId: idSchema,
+	labelId: idSchema,
+	attached: z.boolean(),
+});
+
+/** Deleting a task or a subtask for good. */
+export const deleteTaskSchema = z.object({
+	taskId: idSchema,
 });
 
 // ---------------------------------------------------------------------------

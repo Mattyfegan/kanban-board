@@ -84,7 +84,7 @@ Delivered:
 
 ---
 
-## M3 — Tasks
+## M3 — Tasks · **done**
 
 - Task card: title, description, priority, due date, assignee, labels,
   subtask progress
@@ -96,6 +96,36 @@ Delivered:
 
 **Done when:** full task CRUD works from the board, the card shows "2/5" for
 subtasks, and overdue and due-today styling are distinct.
+
+Delivered:
+
+- Task card with the labels, the priority, the due-date bucket, the subtask
+  fraction and the assignee; the whole card is one button, so it is reachable
+  with Tab and activates with Enter
+- Task drawer built on the shared `Dialog` primitive, with the title edited in
+  place and the priority, due date, assignee, labels and completion written as
+  they change
+- Inline "add a task" at the bottom of every column, plus a global "New task"
+  dialog that asks for every field up front
+- Subtasks: add, tick, delete, and the parent card shows the fraction
+- Archive with restore from an "Archived tasks" dialog; a permanent delete that
+  only an owner may perform, behind a two-step confirmation
+- Due dates resolved on the server against one clock, in four buckets:
+  overdue, due today, due this week, later
+- Every task mutation writes its `Activity` row in the same transaction as the
+  change, through `assertCan` in `apps/web/src/lib/permissions.js`
+- A new `task:purge` capability keeps the irreversible delete with the owner
+  while an editor keeps archive and restore
+
+Notes:
+
+- The drawer uses the repository's native `<dialog>` primitive rather than
+  Radix. The primitive already provides focus trapping, the backdrop, Escape
+  and the inert background, and the plan's intent - an accessible modal - is
+  met without adding a dependency.
+- The primitive's fixed `dialog-title` id was replaced with a generated one.
+  With fifteen dialogs on a board, every dialog had been pointing its
+  accessible name at whichever one came first in the document.
 
 ---
 
@@ -220,7 +250,7 @@ stranger can clone the repository and get to a running board in five commands.
 | M0        | 0.5 (done)   |
 | M1        | 1 (done)     |
 | M2        | 1–1.5 (done) |
-| M3        | 2            |
+| M3        | 2 (done)     |
 | M4        | 1.5          |
 | M5        | 1            |
 | M6        | 1.5          |
