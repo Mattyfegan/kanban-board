@@ -27,6 +27,7 @@ export const CAPABILITIES = /** @type {const} */ ([
 	"task:delete",
 	"task:restore",
 	"task:assign",
+	"task:purge",
 	"label:manage",
 	"member:manage",
 	"activity:read",
@@ -54,6 +55,9 @@ const OWNER_CAPABILITIES = [
 	"board:update",
 	"board:delete",
 	"member:manage",
+	// Archiving a task is reversible and an editor may do it. Destroying one
+	// is not, so it stays with the owner.
+	"task:purge",
 ];
 
 /** The capabilities granted to each role. */

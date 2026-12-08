@@ -37,6 +37,16 @@ describe("can", () => {
 		assert.equal(can("EDITOR", "member:manage"), false);
 	});
 
+	it("keeps destroying a task with the owner", () => {
+		// Archiving is reversible, so an editor may do it. A hard delete is
+		// not, so it needs `task:purge`.
+		assert.equal(can("EDITOR", "task:delete"), true);
+		assert.equal(can("EDITOR", "task:restore"), true);
+		assert.equal(can("EDITOR", "task:purge"), false);
+		assert.equal(can("VIEWER", "task:purge"), false);
+		assert.equal(can("OWNER", "task:purge"), true);
+	});
+
 	it("grants an owner everything", () => {
 		for (const capability of CAPABILITIES) {
 			assert.equal(can("OWNER", capability), true, capability);
