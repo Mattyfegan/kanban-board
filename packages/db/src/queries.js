@@ -363,14 +363,16 @@ export const column = {
 	 * Moves a column one place left or right.
 	 *
 	 * The neighbours are swapped rather than renumbered, so a move touches
-	 * two rows however many columns the board has.
+	 * two rows however many columns the board has. The Activity row for the
+	 * move is written in the same transaction as the move itself.
 	 *
 	 * @param {string} columnId
 	 * @param {"left" | "right"} direction
+	 * @param {Object | Object[]} [activities] - Activity descriptor(s)
 	 * @returns {Promise<Array<{ id: string, sortOrder: number }>>} The board's
 	 *   columns in their new order
 	 */
-	async move(columnId, direction) {
+	async move(columnId, direction, activities) {
 		return prisma.$transaction(async (tx) => {
 			const column = await tx.column.findUnique({
 				where: { id: columnId },
@@ -411,6 +413,11 @@ export const column = {
 				});
 			}
 
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, column.boardId, columnId),
+			);
+
 			return swapped.map((entry, position) => ({
 				id: entry.id,
 				sortOrder: position,
@@ -430,24 +437,32 @@ export const column = {
 	 * Reorders the columns of a board.
 	 *
 	 * The update is scoped to `boardId`, so a caller cannot reorder columns
-	 * belonging to a different board by passing their ids in.
+	 * belonging to a different board by passing their ids in. The Activity
+	 * row is written in the same transaction as the renumbering, so the
+	 * history can never claim an order the board never held.
 	 *
 	 * @param {string} boardId
 	 * @param {string[]} orderedColumnIds - Column ids, left to right
+	 * @param {Object | Object[]} [activities] - Activity descriptor(s)
 	 */
-	async reorder(boardId, orderedColumnIds) {
-		await prisma.$transaction(
-			orderedColumnIds.map((id, index) =>
-				prisma.column.updateMany({
+	async reorder(boardId, orderedColumnIds, activities) {
+		return prisma.$transaction(async (tx) => {
+			for (const [index, id] of orderedColumnIds.entries()) {
+				await tx.column.updateMany({
 					where: { id, boardId },
 					data: { sortOrder: index },
-				}),
-			),
-		);
+				});
+			}
 
-		return prisma.column.findMany({
-			where: { boardId },
-			orderBy: { sortOrder: "asc" },
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, boardId, boardId),
+			);
+
+			return tx.column.findMany({
+				where: { boardId },
+				orderBy: { sortOrder: "asc" },
+			});
 		});
 	},
 
@@ -601,16 +616,37 @@ export const task = {
 	 * itself, so the ordering can never be tampered with and can never drift
 	 * from what the column actually contains.
 	 *
+	 * The Activity row for the move is written in the same transaction as
+	 * the move, so the history cannot record a move that did not land.
+	 *
 	 * @param {string} taskId
 	 * @param {string} toColumnId
 	 * @param {number} toIndex - Zero-based index within the target column
+	 * @param {Object | Object[]} [activities] - Activity descriptor(s)
 	 */
-	async moveToIndex(taskId, toColumnId, toIndex) {
+	async moveToIndex(taskId, toColumnId, toIndex, activities) {
 		return prisma.$transaction(async (tx) => {
 			const moving = await tx.task.findUnique({ where: { id: taskId } });
 
 			if (!moving) {
 				throw new Error(`Cannot move task ${taskId}: it does not exist.`);
+			}
+
+			const targetColumn = await tx.column.findUnique({
+				where: { id: toColumnId },
+				select: { id: true, boardId: true },
+			});
+
+			if (!targetColumn) {
+				throw new Error(
+					`Cannot move task ${taskId}: column ${toColumnId} does not exist.`,
+				);
+			}
+
+			if (targetColumn.boardId !== moving.boardId) {
+				throw new Error(
+					`Cannot move task ${taskId}: column ${toColumnId} is on another board.`,
+				);
 			}
 
 			const siblings = await tx.task.findMany({
@@ -648,11 +684,18 @@ export const task = {
 				position = spread[index];
 			}
 
-			return tx.task.update({
+			const updated = await tx.task.update({
 				where: { id: taskId },
 				data: { columnId: toColumnId, position },
 				include: TASK_INCLUDE,
 			});
+
+			await recordActivities(
+				tx,
+				normaliseActivities(activities, moving.boardId, moving.id),
+			);
+
+			return updated;
 		});
 	},
 

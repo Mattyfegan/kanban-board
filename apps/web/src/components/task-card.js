@@ -1,6 +1,6 @@
 "use client";
 
-import { Avatar, Badge } from "@kanban/ui";
+import { Avatar, Badge, cn } from "@kanban/ui";
 import { Calendar, CheckSquare } from "lucide-react";
 
 /**
@@ -12,9 +12,23 @@ import { Calendar, CheckSquare } from "lucide-react";
  * draggable as well, which is why nothing inside it is interactive on its
  * own - a nested control would fight the drag sensor.
  *
+ * The drag wiring is passed in rather than pulled from a hook here: the card
+ * is also rendered inside the DragOverlay, where a `useSortable` would be
+ * outside its SortableContext. So the sortable wrapper supplies the ref and
+ * the listeners, and this component stays a plain description of a card.
+ *
  * @param {Object} props
  * @param {Object} props.task - A task view from `toTaskView`
+ * @param {string} [props.columnId] - The column the card is rendered in,
+ *   which is not always `task.columnId`: while a drag is optimistic, the
+ *   card has already moved and the row has not
  * @param {(taskId: string) => void} props.onSelect
+ * @param {React.Ref<HTMLButtonElement>} [props.cardRef]
+ * @param {Object | null} [props.dragProps] - Ref-less drag attributes and
+ *   listeners from `useSortable`, or null when the card cannot be dragged
+ * @param {Object} [props.style] - Transform and transition from the sortable
+ * @param {boolean} [props.isDragging] - Whether this card is the drag source
+ * @param {boolean} [props.overlay] - Rendered inside the DragOverlay
  */
 
 /** The badge tone for a priority. */
@@ -66,7 +80,16 @@ function dueText(task) {
 	return task.dueLabel;
 }
 
-export function TaskCard({ task, onSelect }) {
+export function TaskCard({
+	task,
+	columnId,
+	onSelect,
+	cardRef,
+	dragProps = null,
+	style,
+	isDragging = false,
+	overlay = false,
+}) {
 	const due = dueText(task);
 	const isComplete = Boolean(task.completedAt);
 	const dueTone = isComplete
@@ -76,9 +99,24 @@ export function TaskCard({ task, onSelect }) {
 	return (
 		<button
 			type="button"
-			onClick={() => onSelect(task.id)}
-			aria-haspopup="dialog"
-			className="flex w-full cursor-pointer flex-col gap-2 rounded-(--radius) border border-(--border) bg-(--surface-raised) p-3 text-left shadow-(--shadow-sm) transition-colors duration-150 hover:border-(--accent) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--surface)"
+			ref={cardRef}
+			onClick={overlay ? undefined : () => onSelect(task.id)}
+			aria-haspopup={overlay ? undefined : "dialog"}
+			aria-hidden={overlay ? true : undefined}
+			data-task-card=""
+			data-column-id={columnId ?? task.columnId}
+			data-task-id={task.id}
+			{...dragProps}
+			style={{
+				...style,
+				opacity: isDragging && !overlay ? 0.35 : undefined,
+			}}
+			className={cn(
+				"flex w-full flex-col gap-2 rounded-(--radius) border border-(--border) bg-(--surface-raised) p-3 text-left shadow-(--shadow-sm) transition-colors duration-150",
+				overlay
+					? "pointer-events-none cursor-grabbing shadow-(--shadow-md)"
+					: "cursor-pointer hover:border-(--accent) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:ring-offset-2 focus-visible:ring-offset-(--surface)",
+			)}
 		>
 			{task.labels.length > 0 ? (
 				<span className="flex flex-wrap gap-1">

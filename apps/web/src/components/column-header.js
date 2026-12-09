@@ -2,7 +2,14 @@
 
 import { COLUMN_COLORS } from "@kanban/config";
 import { Button, Dialog, Field, Input, Select } from "@kanban/ui";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+	ChevronLeft,
+	ChevronRight,
+	GripVertical,
+	Pencil,
+	Plus,
+	Trash2,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import {
@@ -36,6 +43,10 @@ import {
  * @param {Array<{ id: string, name: string }>} props.siblings - The other
  *   columns, used as the reassignment target
  * @param {boolean} props.canEdit
+ * @param {Object | null} [props.dragHandleProps] - Attributes and listeners
+ *   from the column's `useSortable`, spread onto the grip that drags the
+ *   column. Null when this user cannot reorder columns, which is also when
+ *   no grip is rendered.
  */
 export function ColumnHeader({
 	columnId,
@@ -48,6 +59,7 @@ export function ColumnHeader({
 	columnCount,
 	siblings,
 	canEdit,
+	dragHandleProps = null,
 }) {
 	const [isEditing, setIsEditing] = useState(false);
 	const [isDeleting, setIsDeleting] = useState(false);
@@ -136,6 +148,17 @@ export function ColumnHeader({
 	return (
 		<div className="flex flex-col gap-2">
 			<div className="flex items-center gap-2">
+				{dragHandleProps ? (
+					<button
+						type="button"
+						aria-label={`Reorder ${name}`}
+						className="cursor-grab rounded-(--radius) p-1 text-(--text-muted) hover:bg-(--surface-hover) hover:text-(--text) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-(--accent) active:cursor-grabbing"
+						{...dragHandleProps}
+					>
+						<GripVertical className="size-4" aria-hidden="true" />
+					</button>
+				) : null}
+
 				<span
 					aria-hidden="true"
 					className="size-2.5 shrink-0 rounded-full"

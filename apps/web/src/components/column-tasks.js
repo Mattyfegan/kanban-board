@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { createTask } from "@/app/actions/tasks";
-import { TaskCard } from "./task-card";
+import { SortableTaskCard } from "./sortable-task-card";
 import { TaskDrawer } from "./task-drawer";
 
 /**
@@ -74,7 +74,13 @@ export function ColumnTasks({
 				<p className="text-xs text-(--text-muted) italic">No tasks</p>
 			) : (
 				tasks.map((task) => (
-					<TaskCard key={task.id} task={task} onSelect={setSelectedId} />
+					<SortableTaskCard
+						key={task.id}
+						task={task}
+						columnId={columnId}
+						onSelect={setSelectedId}
+						canEdit={canEdit}
+					/>
 				))
 			)}
 
