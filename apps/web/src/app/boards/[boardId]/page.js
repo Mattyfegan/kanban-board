@@ -5,8 +5,8 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { AddTaskButton } from "@/components/add-task-button";
 import { ArchivedTasks } from "@/components/archived-tasks";
-import { AddColumnButton, ColumnHeader } from "@/components/column-header";
-import { ColumnTasks } from "@/components/column-tasks";
+import { BoardDnd } from "@/components/board-dnd";
+import { AddColumnButton } from "@/components/column-header";
 import { MemberManager } from "@/components/member-manager";
 import { getCurrentRole } from "@/lib/session";
 import { toAssigneeViews, toLabelViews, toTaskView } from "@/lib/task-view";
@@ -70,11 +70,12 @@ export default async function BoardPage({ params }) {
 
 	const archivedTasks = archivedRows.map((row) => toTaskView(row, now));
 
-	// The header offers everything the board supports. A viewer gets the
-	// same board, minus the buttons.
-	const siblings = record.columns.map((entry) => ({
-		id: entry.id,
-		name: entry.name,
+	// The board itself, in one structure: each column carries its cards in
+	// display order. Everything downstream - the render, the optimistic
+	// reorder, the commit - reads the same shape.
+	const columns = record.columns.map((entry) => ({
+		...entry,
+		tasks: tasksByColumn.get(entry.id) ?? [],
 	}));
 
 	const columnOptions = record.columns.map((entry) => ({
@@ -119,7 +120,7 @@ export default async function BoardPage({ params }) {
 			</header>
 
 			<div className="mt-6">
-				{record.columns.length === 0 ? (
+				{columns.length === 0 ? (
 					<EmptyState
 						title="This board has no columns yet"
 						description="Columns are the stages of work. Add one and start building the board."
@@ -130,47 +131,14 @@ export default async function BoardPage({ params }) {
 						}
 					/>
 				) : (
-					<section
-						className="flex gap-4 overflow-x-auto"
-						aria-label="Board columns"
-					>
-						{record.columns.map((entry, index) => {
-							const columnTasks = tasksByColumn.get(entry.id) ?? [];
-
-							return (
-								<div
-									key={entry.id}
-									className="flex w-72 shrink-0 flex-col gap-2 rounded-(--radius-lg) border border-(--border) bg-(--surface-raised) p-3"
-								>
-									<ColumnHeader
-										boardId={boardId}
-										columnId={entry.id}
-										name={entry.name}
-										color={entry.color}
-										wipLimit={entry.wipLimit}
-										isDone={entry.isDone}
-										taskCount={columnTasks.length}
-										position={index}
-										columnCount={record.columns.length}
-										siblings={siblings.filter(
-											(entry2) => entry2.id !== entry.id,
-										)}
-										canEdit={canEdit}
-									/>
-
-									<ColumnTasks
-										boardId={boardId}
-										columnId={entry.id}
-										tasks={columnTasks}
-										labels={labels}
-										assignees={assignees}
-										canEdit={canEdit}
-										canPurge={canPurge}
-									/>
-								</div>
-							);
-						})}
-					</section>
+					<BoardDnd
+						boardId={boardId}
+						columns={columns}
+						labels={labels}
+						assignees={assignees}
+						canEdit={canEdit}
+						canPurge={canPurge}
+					/>
 				)}
 			</div>
 

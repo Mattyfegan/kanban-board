@@ -129,7 +129,7 @@ Notes:
 
 ---
 
-## M4 — Drag and drop
+## M4 — Drag and drop · **done**
 
 - dnd-kit: `DndContext` at board level, a `SortableContext` per column,
   `DragOverlay` for the floating card
@@ -146,6 +146,41 @@ Notes:
 **Done when:** a card can be dragged within and across columns, the order
 survives a refresh, the whole flow works from the keyboard, and a rejected
 move rolls back with a visible explanation.
+
+Delivered:
+
+- A board-level `DndContext` with PointerSensor (8px activation, so a click
+  still opens a card) and KeyboardSensor (Space starts and drops, arrows
+  move, Escape cancels) — keyboard-operable dragging per WCAG 2.2 2.5.7
+- A `SortableContext` per column for cards and one across the board for
+  columns, plus a `DragOverlay` carrying the card being dragged
+- Optimistic ordering while dragging: a card crossing columns rewrites the
+  local list immediately, while same-column and column moves are left to the
+  sorting strategy so the drawn gap and the data never disagree
+- One server call on drop, carrying the target index only; `moveTask` in
+  `@kanban/db` derives the fractional position from the neighbours the
+  column actually holds and renormalises when a gap drops below `1e-6`
+- A rejected move falls back to the server's order and shows the server's
+  explanation in a toast, announced as an alert
+- Columns reorder by the grip in their header with the same primitives,
+  from the pointer and the keyboard alike
+
+Notes:
+
+- dnd-kit ranks droppables by geometry alone, so while a column is dragged
+  the cards inside it are nearer than the next column: the drag settles on a
+  card, the columns' strategy sees an id that is not one of its items, and
+  nothing moves. Both the collision detection and the keyboard coordinate
+  getter are wrapped to ignore cards while a column is active — the keyboard
+  getter runs its own `closestCorners` internally, so wrapping only one of
+  the two is not enough.
+- `DndContext` is given a stable `id`. dnd-kit derives the id every card
+  points at for its screen-reader instructions from a module-level counter,
+  which counts differently on the server than in the browser, so every load
+  shipped an `aria-describedby` pointing at an element that was not there.
+- The drag-ending Space keyup must not activate the card it started on, so
+  the sensor's key handlers `preventDefault`; Enter is deliberately not an
+  activation key, so the drawer stays reachable while a card is focused.
 
 ---
 
@@ -251,7 +286,7 @@ stranger can clone the repository and get to a running board in five commands.
 | M1        | 1 (done)     |
 | M2        | 1–1.5 (done) |
 | M3        | 2 (done)     |
-| M4        | 1.5          |
+| M4        | 1.5 (done)   |
 | M5        | 1            |
 | M6        | 1.5          |
 | M7        | 1            |

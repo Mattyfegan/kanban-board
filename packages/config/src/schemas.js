@@ -136,6 +136,19 @@ export const deleteColumnSchema = z.object({
 	reassignToColumnId: idSchema,
 });
 
+/**
+ * Reordering the columns of a board.
+ *
+ * The whole order is sent rather than a direction, because a drag can land
+ * any number of places away. The server checks that the ids name exactly
+ * the columns the board holds before anything is written, so a list with a
+ * foreign column in it is refused rather than half-applied.
+ */
+export const reorderColumnsSchema = z.object({
+	boardId: idSchema,
+	orderedColumnIds: z.array(idSchema).min(1),
+});
+
 // ---------------------------------------------------------------------------
 // Tasks
 // ---------------------------------------------------------------------------
@@ -251,6 +264,19 @@ export const updateTaskSchema = z.object({
 export const setTaskCompletedSchema = z.object({
 	taskId: idSchema,
 	completed: z.boolean(),
+});
+
+/**
+ * Moving a task to a position within a column.
+ *
+ * The client sends an index, never a position: the server reads the
+ * neighbours the target column actually has and works out the fractional
+ * position itself, so the ordering can never be tampered with.
+ */
+export const moveTaskSchema = z.object({
+	taskId: idSchema,
+	toColumnId: idSchema,
+	toIndex: z.number().int().min(0).max(9999),
 });
 
 /** Adding a subtask to a task. */

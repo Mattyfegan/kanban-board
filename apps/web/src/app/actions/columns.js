@@ -7,12 +7,14 @@ import {
 	fail,
 	moveColumnSchema,
 	ok,
+	reorderColumnsSchema,
 	updateColumnSchema,
 } from "@kanban/config";
 import { column } from "@kanban/db";
 import { revalidatePath } from "next/cache";
 import { runAction } from "@/lib/action";
-import { getCurrentRole } from "@/lib/session";
+import { assertCan } from "@/lib/permissions";
+import { getCurrentRole, getCurrentUserId } from "@/lib/session";
 
 /**
  * Column actions.
@@ -186,12 +188,72 @@ export async function moveColumn(input) {
 			return ok({ id: existing.id, moved: false });
 		}
 
-		await column.move(existing.id, parsed.data.direction);
+		const actorId = await getCurrentUserId();
+
+		await column.move(existing.id, parsed.data.direction, {
+			action: "COLUMN_MOVED",
+			actorId,
+			entityType: "board",
+			metadata: {
+				columnId: existing.id,
+				direction: parsed.data.direction,
+			},
+		});
 
 		revalidatePath(`/boards/${existing.boardId}`);
 
 		return ok({ id: existing.id, moved: true });
 	}, "moveColumn");
+}
+
+/**
+ * Reorders the columns of a board after a drag.
+ *
+ * The whole order is sent rather than a direction, because a drag can land
+ * anywhere. The list is checked against the columns the board actually
+ * holds before it is written: a list with a missing column, a duplicate or
+ * a foreign one in it is refused rather than half applied.
+ */
+export async function reorderColumns(input) {
+	return runAction(async () => {
+		const parsed = reorderColumnsSchema.safeParse(input);
+
+		if (!parsed.success) {
+			return fail(ERROR_CODES.INVALID_INPUT, "That order was not valid.");
+		}
+
+		const access = await assertCan(parsed.data.boardId, "column:move");
+
+		if (!access.ok) {
+			return access;
+		}
+
+		const existing = await column.findAllForBoard(parsed.data.boardId);
+		const requested = parsed.data.orderedColumnIds;
+
+		const isExactOrder =
+			existing.length === requested.length &&
+			new Set(requested).size === requested.length &&
+			existing.every((entry) => requested.includes(entry.id));
+
+		if (!isExactOrder) {
+			return fail(
+				ERROR_CODES.INVALID_INPUT,
+				"That order does not name every column on this board.",
+			);
+		}
+
+		await column.reorder(parsed.data.boardId, requested, {
+			action: "COLUMN_MOVED",
+			actorId: access.userId,
+			entityType: "board",
+			metadata: { orderedColumnIds: requested },
+		});
+
+		revalidatePath(`/boards/${parsed.data.boardId}`);
+
+		return ok({ boardId: parsed.data.boardId, count: requested.length });
+	}, "reorderColumns");
 }
 
 /**

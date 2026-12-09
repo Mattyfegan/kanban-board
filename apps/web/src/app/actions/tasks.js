@@ -6,6 +6,7 @@ import {
 	deleteTaskSchema,
 	ERROR_CODES,
 	fail,
+	moveTaskSchema,
 	ok,
 	setTaskArchivedSchema,
 	setTaskCompletedSchema,
@@ -29,9 +30,10 @@ import { assertCan } from "@/lib/permissions";
  * history can therefore never drift from the state - a task cannot exist
  * without the record of how it came to exist.
  *
- * The client never sends a position. A new task is appended to the end of
- * its column by the server, using the same fractional ordering the drag and
- * drop in M4 builds on.
+ * The client never sends a position. It sends an index - where a card
+ * landed, or that a new task goes at the end of its column - and the server
+ * turns that into a fractional position from the neighbours the column
+ * actually holds.
  */
 
 /**
@@ -121,6 +123,76 @@ export async function createTask(input) {
 
 		return ok({ id: created.id, columnId: created.columnId });
 	}, "createTask");
+}
+
+/**
+ * Moves a task to a position within a column.
+ *
+ * The drop index comes from the client; the position does not. The column
+ * is checked to be on the same board, `task:move` is asserted before the
+ * write, and the query layer turns the index into a fractional position
+ * from the neighbours the target column actually has.
+ *
+ * The Activity row lands in the same transaction as the move, so the
+ * history can never record a move that did not happen.
+ */
+export async function moveTask(input) {
+	return runAction(async () => {
+		const parsed = moveTaskSchema.safeParse(input);
+
+		if (!parsed.success) {
+			return fail(ERROR_CODES.INVALID_INPUT, "That move was not valid.");
+		}
+
+		const existing = await task.findById(parsed.data.taskId);
+
+		if (!existing) {
+			return fail(ERROR_CODES.NOT_FOUND, "That task no longer exists.");
+		}
+
+		if (existing.isArchived) {
+			return fail(
+				ERROR_CODES.INVALID_STATE,
+				"That task is archived and cannot be moved.",
+			);
+		}
+
+		const target = await column.findById(parsed.data.toColumnId);
+
+		if (!target || target.boardId !== existing.boardId) {
+			return fail(
+				ERROR_CODES.NOT_FOUND,
+				"That column is not on this board any more.",
+			);
+		}
+
+		const access = await assertCan(existing.boardId, "task:move");
+
+		if (!access.ok) {
+			return access;
+		}
+
+		const moved = await task.moveToIndex(
+			existing.id,
+			target.id,
+			parsed.data.toIndex,
+			{
+				action: "TASK_MOVED",
+				actorId: access.userId,
+				entityType: "task",
+				metadata: {
+					title: existing.title,
+					fromColumnId: existing.columnId,
+					toColumnId: target.id,
+					toIndex: parsed.data.toIndex,
+				},
+			},
+		);
+
+		revalidatePath(`/boards/${existing.boardId}`);
+
+		return ok({ id: moved.id, columnId: moved.columnId });
+	}, "moveTask");
 }
 
 /**
