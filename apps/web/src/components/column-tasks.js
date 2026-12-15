@@ -26,6 +26,10 @@ import { TaskDrawer } from "./task-drawer";
  * @param {Array<{ id: string, name: string, email: string }>} props.assignees
  * @param {boolean} props.canEdit
  * @param {boolean} props.canPurge
+ * @param {boolean} [props.canReorder] - Whether the cards may be dragged.
+ *   Defaults to `canEdit`; the board passes false while a filter or a sort
+ *   is applied.
+ * @param {boolean} [props.isFiltered] - Whether a filter is hiding cards
  */
 export function ColumnTasks({
 	boardId,
@@ -35,6 +39,8 @@ export function ColumnTasks({
 	assignees,
 	canEdit,
 	canPurge,
+	canReorder = canEdit,
+	isFiltered = false,
 }) {
 	const [selectedId, setSelectedId] = useState(null);
 	const [isAdding, setIsAdding] = useState(false);
@@ -71,7 +77,9 @@ export function ColumnTasks({
 	return (
 		<div className="flex flex-1 flex-col gap-2">
 			{tasks.length === 0 ? (
-				<p className="text-xs text-(--text-muted) italic">No tasks</p>
+				<p className="text-xs text-(--text-muted) italic">
+					{isFiltered ? "No matching tasks" : "No tasks"}
+				</p>
 			) : (
 				tasks.map((task) => (
 					<SortableTaskCard
@@ -79,7 +87,7 @@ export function ColumnTasks({
 						task={task}
 						columnId={columnId}
 						onSelect={setSelectedId}
-						canEdit={canEdit}
+						canDrag={canReorder}
 					/>
 				))
 			)}

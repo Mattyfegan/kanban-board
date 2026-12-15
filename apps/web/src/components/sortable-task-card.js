@@ -19,9 +19,12 @@ import { TaskCard } from "./task-card";
  * @param {Object} props.task - A task view from `toTaskView`
  * @param {string} props.columnId - The column the card is rendered in
  * @param {(taskId: string) => void} props.onSelect
- * @param {boolean} props.canEdit - Whether this user may move the card
+ * @param {boolean} props.canDrag - Whether this card may be picked up. The
+ *   board switches this off while a filter or a sort is applied, even for
+ *   an editor: a drop index only means something against the manual,
+ *   unfiltered list.
  */
-export function SortableTaskCard({ task, columnId, onSelect, canEdit }) {
+export function SortableTaskCard({ task, columnId, onSelect, canDrag }) {
 	const {
 		attributes,
 		listeners,
@@ -33,7 +36,7 @@ export function SortableTaskCard({ task, columnId, onSelect, canEdit }) {
 	} = useSortable({
 		id: task.id,
 		data: { type: "task", columnId },
-		disabled: !canEdit,
+		disabled: !canDrag,
 	});
 
 	const setRefs = useCallback(
@@ -50,7 +53,7 @@ export function SortableTaskCard({ task, columnId, onSelect, canEdit }) {
 			columnId={columnId}
 			onSelect={onSelect}
 			cardRef={setRefs}
-			dragProps={canEdit ? { ...attributes, ...listeners } : null}
+			dragProps={canDrag ? { ...attributes, ...listeners } : null}
 			isDragging={isDragging}
 			style={{
 				transform: CSS.Transform.toString(transform),

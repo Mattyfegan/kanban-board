@@ -60,6 +60,12 @@ import { moveColumnTo, moveTaskTo, taskPosition } from "@/lib/board-order";
  * @param {Array<Object>} props.assignees
  * @param {boolean} props.canEdit
  * @param {boolean} props.canPurge
+ * @param {boolean} props.canReorderTasks - Whether cards may be dragged.
+ *   Filtering and sorting both switch it off: a drop index is an index into
+ *   the list the user sees, and only the manual, unfiltered list is the
+ *   order the database stores.
+ * @param {boolean} props.isFiltered - Whether a filter is hiding cards, so
+ *   an empty column can say "no matching tasks" rather than "no tasks"
  */
 
 /**
@@ -271,6 +277,8 @@ function ColumnGhost({ column }) {
  * @param {Array<Object>} props.assignees
  * @param {boolean} props.canEdit
  * @param {boolean} props.canPurge
+ * @param {boolean} props.canReorderTasks
+ * @param {boolean} props.isFiltered
  */
 function BoardColumn({
 	column,
@@ -281,6 +289,8 @@ function BoardColumn({
 	assignees,
 	canEdit,
 	canPurge,
+	canReorderTasks,
+	isFiltered,
 }) {
 	const {
 		attributes,
@@ -319,6 +329,7 @@ function BoardColumn({
 				wipLimit={column.wipLimit}
 				isDone={column.isDone}
 				taskCount={column.tasks.length}
+				totalCount={column.totalCount ?? column.tasks.length}
 				position={position}
 				columnCount={columns.length}
 				siblings={siblings}
@@ -342,6 +353,8 @@ function BoardColumn({
 					assignees={assignees}
 					canEdit={canEdit}
 					canPurge={canPurge}
+					canReorder={canReorderTasks}
+					isFiltered={isFiltered}
 				/>
 			</SortableContext>
 		</div>
@@ -355,6 +368,8 @@ export function BoardDnd({
 	assignees,
 	canEdit,
 	canPurge,
+	canReorderTasks,
+	isFiltered,
 }) {
 	const router = useRouter();
 	const [overrides, setOverrides] = useState(null);
@@ -446,7 +461,7 @@ export function BoardDnd({
 	function handleDragOver(event) {
 		const { active, over } = event;
 
-		if (!canEdit || !over || active.data.current?.type === "column") {
+		if (!canReorderTasks || !over || active.data.current?.type === "column") {
 			return;
 		}
 
@@ -496,6 +511,11 @@ export function BoardDnd({
 					resolveColumnId(over) ?? active.id,
 				),
 			);
+			return;
+		}
+
+		if (!canReorderTasks) {
+			setOverrides(null);
 			return;
 		}
 
@@ -634,6 +654,8 @@ export function BoardDnd({
 							assignees={assignees}
 							canEdit={canEdit}
 							canPurge={canPurge}
+							canReorderTasks={canReorderTasks}
+							isFiltered={isFiltered}
 						/>
 					))}
 				</section>
