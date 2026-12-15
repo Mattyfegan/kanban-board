@@ -110,6 +110,29 @@ The capability matrix is pure data in `@kanban/config`; the database-backed
 resolver lives in `@kanban/db`. The seeded demo data includes both directions
 of override, so the precedence is visible in the app rather than only in tests.
 
+## Filtering and sorting
+
+The board view is a URL. Every control in the filter bar writes into the query
+string and the server renders the board from it:
+
+```
+/boards/<boardId>?assignee=me&priority=URGENT&due=OVERDUE&sort=PRIORITY
+```
+
+- Filters AND together: assignee, priority, due bucket, label and a title
+  search. Each option shows how many tasks picking it would find, counted with
+  the other filters still applied.
+- `assignee=me` is resolved on the server, so a link filtered to "my work"
+  means the same thing to whoever opens it.
+- Sorting is MANUAL, PRIORITY, DUE_DATE or CREATED, applied per column. Manual
+  order is the stored `position`, so switching back to MANUAL restores it
+  exactly - sorting never writes.
+- Dragging is switched off while a filter or a non-manual sort is applied: a
+  drop carries an index, and that index only means something against the
+  manual, unfiltered list.
+- An unparseable parameter is dropped on its own. A hand-edited
+  `?priority=WHENEVER` filters nothing rather than failing the page.
+
 ## Scripts
 
 | Command                  | What it does                                 |
@@ -138,9 +161,12 @@ says which one delivers each of them.
 - **Tasks** — title, description, priority, due date, assignee, labels, subtasks.
   _Schema and seed data are in place; the screens land in M3._
 - **Drag and drop** — move cards within a column and across columns, with
-  keyboard support, not just a mouse.
+  keyboard support, not just a mouse. _Shipped in M4: pointer and keyboard
+  dragging, optimistic reorder and a server-authoritative commit._
 - **Filtering** — by assignee, priority, due date, label and free text, with
-  shareable filter URLs.
+  shareable filter URLs. _Shipped in M5: a filter bar whose every option
+  carries the number of tasks it would show, and four column sort modes, all
+  held in the URL._
 - **Permissions** — project and board membership with OWNER / EDITOR / VIEWER
   roles, enforced on the server for every mutation.
 - **Activity history** — every change recorded with who did it and when.

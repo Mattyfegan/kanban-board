@@ -9,7 +9,9 @@
 
 import { z } from "zod";
 import { isColumnColor } from "./colors.js";
-import { PRIORITIES } from "./constants.js";
+import { PRIORITIES, SORT_MODES } from "./constants.js";
+import { ME } from "./filters.js";
+import { DUE_BUCKETS } from "./tasks.js";
 
 /** The name of the cookie holding the id of the signed-in (simulated) user. */
 export const USER_COOKIE_NAME = "kb_user_id";
@@ -301,6 +303,30 @@ export const setTaskLabelSchema = z.object({
 /** Deleting a task or a subtask for good. */
 export const deleteTaskSchema = z.object({
 	taskId: idSchema,
+});
+
+// ---------------------------------------------------------------------------
+// The board view
+// ---------------------------------------------------------------------------
+
+/**
+ * The view a board URL describes.
+ *
+ * The filter bar writes the view into the query string, so a filtered board
+ * is a link someone can send. Every field is optional and every field has a
+ * meaning on its own: an absent one means "any", and `sort` falls back to
+ * the stored manual order.
+ *
+ * The fields are validated one at a time by the caller, so a single bad
+ * parameter is dropped rather than taking the whole view down with it.
+ */
+export const boardViewSchema = z.object({
+	q: z.string().trim().max(200).default(""),
+	assignee: z.union([z.literal(ME), idSchema]).optional(),
+	priority: prioritySchema.optional(),
+	due: z.enum(DUE_BUCKETS).optional(),
+	label: idSchema.optional(),
+	sort: z.enum(SORT_MODES).optional().default("MANUAL"),
 });
 
 // ---------------------------------------------------------------------------

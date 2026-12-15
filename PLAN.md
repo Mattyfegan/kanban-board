@@ -184,7 +184,7 @@ Notes:
 
 ---
 
-## M5 — Filtering, sorting and search
+## M5 — Filtering, sorting and search · **done**
 
 - Filter bar: assignee (including "Me"), priority, due-date bucket, label,
   free-text search over the title
@@ -196,6 +196,45 @@ Notes:
 
 **Done when:** filters combine correctly, the URL restores the view on reload,
 and the counts update live.
+
+Delivered:
+
+- A filter bar above the board: assignee (with a "Me" entry), priority, due
+  bucket, label, a debounced title search, and a sort selector
+- Every option carries the number of tasks picking it would show, counted
+  with the other filters still applied - the number answers "what would this
+  give me" before the click, and updates as the other controls change
+- The view lives in the URL: `?priority=URGENT&assignee=me&sort=PRIORITY` is
+  a link someone can send, and a reload lands on the same board
+- Four sort modes, applied per column on the server: MANUAL, PRIORITY,
+  DUE_DATE (undated last), CREATED (newest first)
+- Manual order is never written by a sort: positions stay where they are, so
+  switching back to MANUAL restores the stored order exactly
+- Drag and drop switches off while the board is filtered or sorted, with a
+  line of text saying why
+- A column header shows `3/10` while a filter is narrowing it, and the
+  work-in-progress warning counts the whole column rather than the visible
+  part of it
+
+Notes:
+
+- Filtering happens on the server, against the same single `now` the due
+  buckets are resolved with. The counts beside the options are computed from
+  the whole board, not from what is currently shown, so "Urgent (4)" means
+  four tasks and not "four of the twelve you can see".
+- A facet count ignores its own facet. The number beside "High" is what
+  choosing High would show with the other filters still applied; counting it
+  with its own facet already applied would just repeat the visible total.
+- The URL is parsed one parameter at a time. A hand-edited
+  `?priority=WHENEVER` drops that parameter and keeps the rest, because a
+  URL is user input and the worst a bad value should do is filter nothing.
+- "Me" is stored in the URL as the word, not as a user id, so a link
+  filtered to someone's own work means the same thing to whoever opens it.
+- Dragging is deliberately unavailable under a filter or a sort. A drop
+  carries an index, and that index is only meaningful against the manual,
+  unfiltered list - committing it from a filtered view would write a
+  position that means something else. The board says so rather than
+  silently mis-ordering the column.
 
 ---
 
@@ -287,7 +326,7 @@ stranger can clone the repository and get to a running board in five commands.
 | M2        | 1–1.5 (done) |
 | M3        | 2 (done)     |
 | M4        | 1.5 (done)   |
-| M5        | 1            |
+| M5        | 1 (done)     |
 | M6        | 1.5          |
 | M7        | 1            |
 | M8        | 1            |

@@ -37,7 +37,11 @@ import {
  * @param {string | null} props.color
  * @param {number | null} props.wipLimit
  * @param {boolean} props.isDone
- * @param {number} props.taskCount
+ * @param {number} props.taskCount - How many cards the column is showing
+ * @param {number} [props.totalCount] - How many the column actually holds.
+ *   Only differs from `taskCount` while a filter is narrowing the board;
+ *   the work-in-progress warning is about the real workload, so it counts
+ *   every card.
  * @param {number} props.position - Zero-based position on the board
  * @param {number} props.columnCount - How many columns the board has
  * @param {Array<{ id: string, name: string }>} props.siblings - The other
@@ -55,6 +59,7 @@ export function ColumnHeader({
 	wipLimit,
 	isDone,
 	taskCount,
+	totalCount = taskCount,
 	position,
 	columnCount,
 	siblings,
@@ -67,7 +72,7 @@ export function ColumnHeader({
 	const [error, setError] = useState(null);
 	const router = useRouter();
 
-	const overLimit = wipLimit !== null && taskCount > wipLimit;
+	const overLimit = wipLimit !== null && totalCount > wipLimit;
 
 	/**
 	 * @param {React.FormEvent<HTMLFormElement>} event
@@ -167,7 +172,16 @@ export function ColumnHeader({
 
 				<h2 className="truncate text-sm font-semibold text-(--text)">{name}</h2>
 
-				<span className="text-xs text-(--text-muted)">{taskCount}</span>
+				<span
+					className="text-xs text-(--text-muted)"
+					title={
+						taskCount === totalCount
+							? undefined
+							: `${taskCount} of ${totalCount} tasks match the filter`
+					}
+				>
+					{taskCount === totalCount ? taskCount : `${taskCount}/${totalCount}`}
+				</span>
 
 				{isDone ? (
 					<span className="rounded-full bg-(--success-soft) px-1.5 py-0.5 text-[10px] font-semibold text-(--success)">
@@ -180,14 +194,14 @@ export function ColumnHeader({
 						className="rounded-full bg-(--danger-soft) px-1.5 py-0.5 text-[10px] font-semibold text-(--danger)"
 						title={`Over the work-in-progress limit of ${wipLimit}`}
 					>
-						WIP {taskCount}/{wipLimit}
+						WIP {totalCount}/{wipLimit}
 					</span>
 				) : wipLimit !== null ? (
 					<span
 						className="text-[10px] text-(--text-muted)"
 						title={`Work-in-progress limit of ${wipLimit}`}
 					>
-						WIP {taskCount}/{wipLimit}
+						WIP {totalCount}/{wipLimit}
 					</span>
 				) : null}
 
